@@ -3,7 +3,7 @@ name = "xmip-core-library-file"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-library-file"
+repository = "https://github.com/xmip-io/xmip-core-library-file"
 description = "File system acts every layer shares, one copy of each: a directory synced to its device, so a name made, renamed or removed in it outlives a crash; and a file held by its writer while it is open (flock on Unix, sharing that refuses its removal on Windows), so a removal takes only a file no live process writes."
 publish.workspace = true
 
