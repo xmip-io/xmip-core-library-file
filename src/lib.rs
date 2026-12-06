@@ -18,7 +18,8 @@ pub mod built;
 /// holds removed: what a writer that links a file into place writes with.
 pub mod held;
 /// A directory's names on disk as they are now, once for every writer that
-/// renames or links a file into place.
+/// renames or links a file into place, one sync shared by every caller of
+/// a directory that asked before it began.
 pub mod synced;
 /// A folder of a test's own, removed when dropped: the one way a test makes
 /// one, under `test-support`.
