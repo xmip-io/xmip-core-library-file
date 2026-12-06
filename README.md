@@ -11,7 +11,13 @@ every other layer, depending on nothing of the estate's (ADR-0058).
   (`FlushFileBuffers`). Called by the file transport's send and by the
   archive's `whole`, which the file and Parquet archives write with; each
   caller waits on it through `xcore::spent::on_sync`, the disk's time and
-  never Xmip's own share (ADR-0018, amendment 2026-11-09).
+  never Xmip's own share (ADR-0018, amendment 2026-11-09). One sync
+  answers every caller of a directory that asked before it began: a
+  caller is answered by a sync begun after it asked, run by itself where
+  none runs, else by one of those that asked meanwhile for them all, as
+  the Ledger shares its syncs; a sync that fails fails exactly the
+  callers it was for (ADR-0018, amendment 2026-12-06). A burst of sends
+  into one directory shares its syncs, where each made one of its own.
 - **A file held by its writer, `held::create`, and one no process holds
   removed, `held::remove_unheld`.** A file written under a name of its own
   before it is linked to its name is held by its process for as long as it
