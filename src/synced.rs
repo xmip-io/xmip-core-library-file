@@ -212,7 +212,7 @@ mod tests {
     }
 
     /// `each` run on `CALLERS` threads let go at once, every answer.
-    fn at_once<T: Send>(each: impl Fn() -> T + Sync) -> Vec<T> {
+    fn from_every_caller<T: Send>(each: impl Fn() -> T + Sync) -> Vec<T> {
         let together = Barrier::new(CALLERS);
         std::thread::scope(|scope| {
             let callers: Vec<_> = (0..CALLERS)
@@ -262,7 +262,7 @@ mod tests {
             disk.synced(directory, began);
             Ok(())
         };
-        let answered = at_once(|| {
+        let answered = from_every_caller(|| {
             let asked = Instant::now();
             groups.synced(inbox, sync).expect("synced");
             (asked, Instant::now())
@@ -298,7 +298,7 @@ mod tests {
             disk.synced(directory, Instant::now());
             Ok(())
         };
-        let answered = at_once(|| groups.synced(Path::new("inbox"), sync));
+        let answered = from_every_caller(|| groups.synced(Path::new("inbox"), sync));
         let failed: Vec<_> = answered
             .iter()
             .filter_map(|answer| answer.as_ref().err())
