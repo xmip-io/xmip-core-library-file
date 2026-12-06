@@ -23,6 +23,14 @@ every other layer, depending on nothing of the estate's (ADR-0058).
   process writes, and reads no name, process id or age to decide it. The
   archive's `whole` writes with it and removes what a dead process left
   (ADR-0040, amendment 2026-11-20).
+- **A build's resource files, `linked`.** The file acts of the build
+  helper every binary crate shares: `icons` reads the icon files a crate
+  keeps by name, cargo told to run its build script again when they change,
+  and `link` writes an executable's resource file where cargo builds and
+  hands it to the linker for that executable alone, on Windows with
+  Microsoft's linker and nowhere else. What each executable says and the
+  bytes of its file are `xmip-core-node`'s `executable`, which opens no file
+  (ADR-0053, amendment 2026-12-06).
 - **A test's own folder, `temporary::Folder`, under `test-support`.**
   `xmip-<label>-<UUIDv7>` under the system's temporary directory, the
   UUIDv7 the `uuid` crate's, its random bits the operating system's; made
