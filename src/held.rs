@@ -143,22 +143,22 @@ mod tests {
     fn a_file_held_by_its_writer_is_never_removed_and_once_closed_it_is() {
         let folder = Folder::new("held-writer");
         let path = folder.join("order.xmip-archiving.1.0");
-        let mut file = create(&path).expect("made and held");
-        file.write_all(b"half").expect("written");
-        assert!(!remove_unheld(&path).expect("asked"), "held by its writer");
+        let mut file = create(&path).expect("a new file should be made and held");
+        file.write_all(b"half").expect("the held file should take the bytes");
+        assert!(!remove_unheld(&path).expect("the removal should be answered"), "held by its writer");
         let mut read = Vec::new();
         File::open(&path)
             .and_then(|mut other| other.read_to_end(&mut read))
-            .expect("another handle reads it");
+            .expect("another handle should read the held file");
         assert_eq!(read, b"half");
         assert!(create(&path).is_err(), "taken");
         drop(file);
         assert!(
-            remove_unheld(&path).expect("asked"),
+            remove_unheld(&path).expect("the removal should be answered"),
             "closed, it is removed"
         );
         assert!(!path.exists());
-        assert!(!remove_unheld(&path).expect("asked"), "gone already");
+        assert!(!remove_unheld(&path).expect("the removal should be answered"), "gone already");
     }
 
     #[test]
@@ -168,29 +168,31 @@ mod tests {
         let mut removals = Vec::new();
         let file = create_by(&path, &mut |made| {
             if removals.is_empty() {
-                removals.push(remove_unheld(made).expect("asked"));
+                removals.push(remove_unheld(made).expect("the removal should be answered"));
             }
         })
-        .expect("made and held");
+        .expect("a new file should be made and held");
         // Unix removes it there, before its lock, and it is made again;
         // Windows refuses the removal from the start.
         assert_eq!(removals, [cfg!(unix)]);
         assert!(path.exists(), "at its name");
-        assert!(!remove_unheld(&path).expect("asked"), "held by its writer");
+        assert!(!remove_unheld(&path).expect("the removal should be answered"), "held by its writer");
         drop(file);
-        assert!(remove_unheld(&path).expect("asked"));
+        assert!(remove_unheld(&path).expect("the removal should be answered"));
     }
 
     #[test]
     fn a_file_linked_to_its_name_while_held_reads_under_it() {
         let folder = Folder::new("held-linked");
         let path = folder.join("order.xmip-archiving.1.0");
-        let mut file = create(&path).expect("made and held");
-        file.write_all(b"whole").expect("written");
-        fs::hard_link(&path, folder.join("order")).expect("linked while held");
-        assert_eq!(fs::read(folder.join("order")).expect("read"), b"whole");
+        let mut file = create(&path).expect("a new file should be made and held");
+        file.write_all(b"whole").expect("the held file should take the bytes");
+        fs::hard_link(&path, folder.join("order")).expect("the held file should link to its name");
+        let read = fs::read(folder.join("order")).expect("the linked name should read");
+        assert_eq!(read, b"whole");
         drop(file);
-        assert!(remove_unheld(&path).expect("asked"));
-        assert_eq!(fs::read(folder.join("order")).expect("kept"), b"whole");
+        assert!(remove_unheld(&path).expect("the removal should be answered"));
+        let kept = fs::read(folder.join("order")).expect("the linked name should outlive the file");
+        assert_eq!(kept, b"whole");
     }
 }

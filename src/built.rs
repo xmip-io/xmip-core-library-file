@@ -31,8 +31,10 @@ mod tests {
 
     #[test]
     fn the_running_program_is_found_above_itself_and_a_name_nothing_holds_is_not() {
-        let program = std::env::current_exe().expect("the test program");
-        let name = program.file_name().expect("a file name");
+        let program = std::env::current_exe().expect("the running test program should have a path");
+        let name = program
+            .file_name()
+            .expect("the test program's path should end in a file name");
         assert_eq!(found(name), Some(program.clone()));
         assert_eq!(found("no-such-file-was-built.xmip"), None);
     }

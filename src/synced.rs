@@ -42,7 +42,7 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 pub fn directory(path: &Path) -> io::Result<()> {
     static GROUPS: LazyLock<Groups> = LazyLock::new(Groups::default);
     let directory = match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        Some(parent) if !parent.is_empty() => parent,
         _ => Path::new("."),
     };
     GROUPS.synced(directory, sync)
@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn the_directory_a_file_is_in_is_synced() {
         let folder = Folder::new("synced");
-        directory(&folder.join("order.edi")).expect("the directory synced");
+        directory(&folder.join("order.edi")).expect("the folder a file is in should sync");
         let missing = directory(&folder.join("gone").join("order.edi"));
         assert!(missing.is_err(), "a directory not there is not synced");
     }
@@ -225,7 +225,7 @@ mod tests {
                 .collect();
             callers
                 .into_iter()
-                .map(|caller| caller.join().expect("answered"))
+                .map(|caller| caller.join().expect("every caller should answer without a panic"))
                 .collect()
         })
     }
@@ -238,7 +238,7 @@ mod tests {
         }
         loop {
             let group = locked(&groups.0).get(directory).cloned();
-            let asked: usize = group.map_or(0, |group| {
+            let asked: usize = group.map_or_default(|group| {
                 locked(&group.rounds)
                     .waited
                     .values()
@@ -264,7 +264,7 @@ mod tests {
         };
         let answered = from_every_caller(|| {
             let asked = Instant::now();
-            groups.synced(inbox, sync).expect("synced");
+            groups.synced(inbox, sync).expect("the sync should succeed");
             (asked, Instant::now())
         });
         let syncs = disk.syncs();
@@ -314,7 +314,7 @@ mod tests {
         let groups = Groups::default();
         let failed = groups
             .synced(Path::new("inbox"), |_| panic!("the disk's driver"))
-            .expect_err("failed");
+            .expect_err("a sync that panics should fail its caller");
         assert_eq!(failed.to_string(), "the directory's sync panicked");
         let disk = Disk::default();
         groups
@@ -322,7 +322,7 @@ mod tests {
                 disk.synced(directory, Instant::now());
                 Ok(())
             })
-            .expect("the next, a new one");
+            .expect("the next sync, a new one, should succeed");
         assert_eq!(disk.syncs().len(), 1);
     }
 
@@ -340,7 +340,7 @@ mod tests {
                             disk.synced(directory, Instant::now());
                             Ok(())
                         })
-                        .expect("synced");
+                        .expect("the sync should succeed");
                 });
             }
         });

@@ -130,7 +130,7 @@ mod tests {
         let path = made_at
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .expect("made before the panic");
+            .expect("the folder should be made before the panic");
         assert!(!path.exists(), "{} is left", path.display());
     }
 
