@@ -30,7 +30,9 @@ use std::fs::File;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
+
+use crate::{Locked, waited};
 
 /// The directory `path` is in synced: the names in it on disk as they are
 /// now, by a sync begun after this was asked, which other callers in the
@@ -75,15 +77,16 @@ impl Groups {
     /// `directory` synced by `sync`, begun after this was asked: run by
     /// this caller, or by another for this one too.
     fn synced(&self, directory: &Path, sync: impl Fn(&Path) -> io::Result<()>) -> io::Result<()> {
-        let group = Arc::clone(locked(&self.0).entry(directory.to_path_buf()).or_default());
+        let group = Arc::clone(self.0.locked().entry(directory.to_path_buf()).or_default());
         let answered = group.synced(directory, sync);
-        let mut groups = locked(&self.0);
+        let mut groups = self.0.locked();
         // Held by the map and this caller alone: nobody else waits on it.
         // Let go under the map's lock, so the last to leave sees it so.
         if Arc::strong_count(&group) == 2 {
             groups.remove(directory);
         }
         drop(group);
+        drop(groups);
         answered
     }
 }
@@ -108,16 +111,22 @@ struct Rounds {
 }
 
 /// The callers of one sync that have not read its answer yet, and why it
-/// failed, where it did.
+/// failed, where it did: the failure itself, which each caller is answered
+/// with, its kind and words, and it as the cause.
 #[derive(Default)]
 struct Waited {
     callers: usize,
-    failed: Option<(io::ErrorKind, String)>,
+    failed: Option<Arc<io::Error>>,
 }
 
 impl Group {
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "the guard is held round the loop: each round reads under it, and the wait lets \
+                  it go and takes it back"
+    )]
     fn synced(&self, directory: &Path, sync: impl Fn(&Path) -> io::Result<()>) -> io::Result<()> {
-        let mut rounds = locked(&self.rounds);
+        let mut rounds = self.rounds.locked();
         // The first sync to begin from now: one running began before this
         // was asked, and need not hold the name the caller just put there.
         let mine = rounds.begun + 1;
@@ -127,10 +136,7 @@ impl Group {
                 return rounds.read(mine);
             }
             if rounds.running {
-                rounds = self
-                    .ended
-                    .wait(rounds)
-                    .unwrap_or_else(PoisonError::into_inner);
+                rounds = waited(&self.ended, rounds);
                 continue;
             }
             rounds.running = true;
@@ -139,12 +145,11 @@ impl Group {
             // A sync that panics fails its callers, never leaves them waiting.
             let synced = catch_unwind(AssertUnwindSafe(|| sync(directory)))
                 .unwrap_or_else(|_| Err(io::Error::other("the directory's sync panicked")));
-            rounds = locked(&self.rounds);
+            rounds = self.rounds.locked();
             rounds.running = false;
             rounds.ended = mine;
             if let Err(failed) = synced {
-                rounds.waited.entry(mine).or_default().failed =
-                    Some((failed.kind(), failed.to_string()));
+                rounds.waited.entry(mine).or_default().failed = Some(Arc::new(failed));
             }
             self.ended.notify_all();
         }
@@ -158,27 +163,23 @@ impl Rounds {
             return Ok(());
         };
         waited.callers = waited.callers.saturating_sub(1);
-        let failed = waited.failed.clone();
+        let failed = waited.failed.as_ref().map(Arc::clone);
         if waited.callers == 0 {
             self.waited.remove(&round);
         }
         match failed {
-            Some((kind, why)) => Err(io::Error::new(kind, why)),
+            // The failure's own kind and words, and the failure within.
+            Some(failed) => Err(io::Error::new(failed.kind(), failed)),
             None => Ok(()),
         }
     }
-}
-
-/// `mutex` held, even where a thread panicked holding it: what it guards is
-/// whole between its changes.
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::temporary::Folder;
+    use std::assert_matches;
     use std::sync::Barrier;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
@@ -191,7 +192,7 @@ mod tests {
         let folder = Folder::new("synced");
         directory(&folder.join("order.edi")).expect("the folder a file is in should sync");
         let missing = directory(&folder.join("gone").join("order.edi"));
-        assert!(missing.is_err(), "a directory not there is not synced");
+        assert_matches!(missing, Err(_), "a directory not there is not synced");
     }
 
     /// The syncs a test hands in, each recorded with the directory it was
@@ -203,11 +204,13 @@ mod tests {
         /// `directory` synced from `began`, taking a disk's while.
         fn synced(&self, directory: &Path, began: Instant) {
             std::thread::sleep(Duration::from_millis(5));
-            locked(&self.0).push((directory.to_path_buf(), began, Instant::now()));
+            self.0
+                .locked()
+                .push((directory.to_path_buf(), began, Instant::now()));
         }
 
         fn syncs(&self) -> Vec<(PathBuf, Instant, Instant)> {
-            locked(&self.0).clone()
+            self.0.locked().clone()
         }
     }
 
@@ -225,7 +228,11 @@ mod tests {
                 .collect();
             callers
                 .into_iter()
-                .map(|caller| caller.join().expect("every caller should answer without a panic"))
+                .map(|caller| {
+                    caller
+                        .join()
+                        .expect("every caller should answer without a panic")
+                })
                 .collect()
         })
     }
@@ -237,9 +244,11 @@ mod tests {
             return false;
         }
         loop {
-            let group = locked(&groups.0).get(directory).cloned();
+            let group = groups.0.locked().get(directory).cloned();
             let asked: usize = group.map_or_default(|group| {
-                locked(&group.rounds)
+                group
+                    .rounds
+                    .locked()
                     .waited
                     .values()
                     .map(|waited| waited.callers)
@@ -282,7 +291,7 @@ mod tests {
             "the first, and one for all {} that asked while it ran",
             CALLERS - 1
         );
-        assert!(locked(&groups.0).is_empty(), "nothing kept once none waits");
+        assert!(groups.0.locked().is_empty(), "nothing kept once none waits");
     }
 
     #[test]

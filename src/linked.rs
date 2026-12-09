@@ -33,6 +33,10 @@ fn links_resources() -> bool {
 /// run the build script again when anything in the folder changes; a crate
 /// that keeps no folder is told nothing, since a path that is not there
 /// would have every build run it again.
+#[expect(
+    clippy::print_stdout,
+    reason = "cargo reads a build script's directives from its standard output"
+)]
 pub fn icons(folder: &str) -> impl Fn(&str) -> Option<Vec<u8>> {
     let root = std::env::var_os("CARGO_MANIFEST_DIR")
         .map_or_else(PathBuf::new, PathBuf::from)
@@ -49,6 +53,10 @@ pub fn icons(folder: &str) -> impl Fn(&str) -> Option<Vec<u8>> {
 ///
 /// # Errors
 /// Cargo named no output directory, or the file could not be written there.
+#[expect(
+    clippy::print_stdout,
+    reason = "cargo reads a build script's directives from its standard output"
+)]
 pub fn link(executable: &str, file: &[u8]) -> Result<(), String> {
     if !links_resources() {
         return Ok(());

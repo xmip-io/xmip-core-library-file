@@ -137,6 +137,7 @@ fn is_at(file: &File, path: &Path) -> io::Result<bool> {
 mod tests {
     use super::*;
     use crate::temporary::Folder;
+    use std::assert_matches;
     use std::io::{Read, Write};
 
     #[test]
@@ -144,21 +145,28 @@ mod tests {
         let folder = Folder::new("held-writer");
         let path = folder.join("order.xmip-archiving.1.0");
         let mut file = create(&path).expect("a new file should be made and held");
-        file.write_all(b"half").expect("the held file should take the bytes");
-        assert!(!remove_unheld(&path).expect("the removal should be answered"), "held by its writer");
+        file.write_all(b"half")
+            .expect("the held file should take the bytes");
+        assert!(
+            !remove_unheld(&path).expect("the removal should be answered"),
+            "held by its writer"
+        );
         let mut read = Vec::new();
         File::open(&path)
             .and_then(|mut other| other.read_to_end(&mut read))
             .expect("another handle should read the held file");
         assert_eq!(read, b"half");
-        assert!(create(&path).is_err(), "taken");
+        assert_matches!(create(&path), Err(_), "taken");
         drop(file);
         assert!(
             remove_unheld(&path).expect("the removal should be answered"),
             "closed, it is removed"
         );
-        assert!(!path.exists());
-        assert!(!remove_unheld(&path).expect("the removal should be answered"), "gone already");
+        assert_matches!(fs::exists(&path), Ok(false));
+        assert!(
+            !remove_unheld(&path).expect("the removal should be answered"),
+            "gone already"
+        );
     }
 
     #[test]
@@ -175,8 +183,11 @@ mod tests {
         // Unix removes it there, before its lock, and it is made again;
         // Windows refuses the removal from the start.
         assert_eq!(removals, [cfg!(unix)]);
-        assert!(path.exists(), "at its name");
-        assert!(!remove_unheld(&path).expect("the removal should be answered"), "held by its writer");
+        assert_matches!(fs::exists(&path), Ok(true), "at its name");
+        assert!(
+            !remove_unheld(&path).expect("the removal should be answered"),
+            "held by its writer"
+        );
         drop(file);
         assert!(remove_unheld(&path).expect("the removal should be answered"));
     }
@@ -186,7 +197,8 @@ mod tests {
         let folder = Folder::new("held-linked");
         let path = folder.join("order.xmip-archiving.1.0");
         let mut file = create(&path).expect("a new file should be made and held");
-        file.write_all(b"whole").expect("the held file should take the bytes");
+        file.write_all(b"whole")
+            .expect("the held file should take the bytes");
         fs::hard_link(&path, folder.join("order")).expect("the held file should link to its name");
         let read = fs::read(folder.join("order")).expect("the linked name should read");
         assert_eq!(read, b"whole");
