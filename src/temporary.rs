@@ -35,6 +35,11 @@ impl Folder {
         reason = "the one place a test's folder is made, under the system's temporary \
                   directory (rust-style.md 5f)"
     )]
+    #[expect(
+        clippy::panic,
+        reason = "test support alone: a folder a test cannot make fails that test, as its own \
+                  assertion would"
+    )]
     pub fn new(label: &str) -> Self {
         let name = format!("xmip-{label}-{}", uuid::Uuid::now_v7().simple());
         let path = std::env::temp_dir().join(name);
@@ -79,6 +84,10 @@ impl From<&Folder> for PathBuf {
 impl Drop for Folder {
     /// Never panics: a panic while a failing test unwinds would end the
     /// whole run. A folder that cannot be removed is named on standard error.
+    #[expect(
+        clippy::print_stderr,
+        reason = "test support alone: the test run's own output is where a folder left is said"
+    )]
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.path) {
             eprintln!("a test's folder {} is left: {error}", self.path.display());
@@ -89,6 +98,8 @@ impl Drop for Folder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Locked;
+    use std::assert_matches;
     use std::sync::Mutex;
 
     #[test]
@@ -106,10 +117,11 @@ mod tests {
             .and_then(|name| name.to_str())
             .unwrap_or_default();
         assert!(name.starts_with("xmip-temporary-test-"), "{name}");
-        fs::create_dir(folder.join("inner")).expect("an inner folder");
-        fs::write(folder.join("inner").join("order.edi"), b"UNA").expect("a file");
+        fs::create_dir(folder.join("inner")).expect("the inner folder should be made");
+        fs::write(folder.join("inner").join("order.edi"), b"UNA")
+            .expect("the file should be written");
         drop(folder);
-        assert!(!path.exists(), "{} is left", path.display());
+        assert_matches!(fs::exists(&path), Ok(false), "{} is left", path.display());
     }
 
     #[test]
@@ -121,7 +133,7 @@ mod tests {
     #[test]
     fn a_folder_already_there_is_refused_not_taken_over() {
         let folder = Folder::new("temporary-test");
-        let refused = made(&folder).expect_err("already there");
+        let refused = made(&folder).expect_err("a folder already there should be refused");
         assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
     }
 
@@ -130,17 +142,15 @@ mod tests {
         let made_at = Mutex::new(None);
         let unwound = std::panic::catch_unwind(|| {
             let folder = Folder::new("temporary-test");
-            *made_at
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(folder.to_path_buf());
+            *made_at.locked() = Some(folder.to_path_buf());
             panic!("the test fails");
         });
-        assert!(unwound.is_err());
+        assert_matches!(unwound, Err(_));
         let path = made_at
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .expect("made before the panic");
-        assert!(!path.exists(), "{} is left", path.display());
+            .locked()
+            .take()
+            .expect("the folder should be made before the panic");
+        assert_matches!(fs::exists(&path), Ok(false), "{} is left", path.display());
     }
 
     #[cfg(unix)]
@@ -149,7 +159,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         let folder = Folder::new("temporary-test");
         let mode = fs::metadata(&folder)
-            .expect("metadata")
+            .expect("the folder's metadata should be read")
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o700, "{mode:o}");

@@ -29,3 +29,26 @@ pub mod synced;
 /// one, under `test-support`.
 #[cfg(any(test, feature = "test-support"))]
 pub mod temporary;
+
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+
+/// A `Mutex` taken whether or not it is poisoned. What this crate's locks
+/// guard is whole between its changes, so a lock a thread panicked under
+/// still guards a sound value, and its guard is taken as it is, here alone:
+/// xcore's `Locked`, which a Library does not depend on.
+pub(crate) trait Locked<T: ?Sized> {
+    /// The guard, waiting for the lock.
+    fn locked(&self) -> MutexGuard<'_, T>;
+}
+
+impl<T: ?Sized> Locked<T> for Mutex<T> {
+    fn locked(&self) -> MutexGuard<'_, T> {
+        self.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// `guard` let go while `condvar` is waited on, and its lock taken back
+/// whether or not it was poisoned meanwhile, as [`Locked`] takes it.
+pub(crate) fn waited<'a, T>(condvar: &Condvar, guard: MutexGuard<'a, T>) -> MutexGuard<'a, T> {
+    condvar.wait(guard).unwrap_or_else(PoisonError::into_inner)
+}
