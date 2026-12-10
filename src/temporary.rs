@@ -30,6 +30,11 @@ impl Folder {
     /// # Panics
     /// The folder cannot be made.
     #[must_use]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place a test's folder is made, under the system's temporary \
+                  directory (rust-style.md 5f)"
+    )]
     pub fn new(label: &str) -> Self {
         let name = format!("xmip-{label}-{}", uuid::Uuid::now_v7().simple());
         let path = std::env::temp_dir().join(name);
@@ -87,6 +92,10 @@ mod tests {
     use std::sync::Mutex;
 
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "asserts the folder is made in the system's temporary directory"
+    )]
     fn a_folder_is_made_under_the_temporary_directory_and_removed_with_its_content() {
         let folder = Folder::new("temporary-test");
         let path = folder.to_path_buf();
